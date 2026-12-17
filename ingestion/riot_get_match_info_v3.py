@@ -205,6 +205,14 @@ def upload_matches_to_snowflake(match_data):
 
      cnx.commit()
      print(f"Uploaded {len(total_list)} matches.")              
-   
-upload_matches_to_snowflake(download_unique_matches(query_snowflake_unique_match_id(get_match_id(get_puuid(player)))))
+
+
+
+def run_match_ingestions(client_puuids):
+    upload_matches_to_snowflake(download_unique_matches(query_snowflake_unique_match_id(get_match_id(client_puuids))))
+
+
+    
+if __name__ == "__main__":
+   run_match_ingestions(get_puuid(player))
 
