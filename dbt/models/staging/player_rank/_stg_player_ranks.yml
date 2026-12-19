@@ -1,0 +1,19 @@
+models:
+  - name: stg_player_ranks
+    columns:
+      - name: puuid
+        data_tests:
+          - unique
+          - not_null
+
+      - name: tier
+        data_tests:
+          - not_null
+
+      - name: rank
+        data_tests:
+          - not_null
+
+      - name: league_points
+        data_tests:
+          - not_null
