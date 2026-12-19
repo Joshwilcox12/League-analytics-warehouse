@@ -10,3 +10,8 @@ dbt/target/
 dbt/logs/
 dbt/dbt_packages/
 dbt/dbt_internal_packages/
+
+
+# Python cache
+__pycache__/
+*.pyc
