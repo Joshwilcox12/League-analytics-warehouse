@@ -1,0 +1,23 @@
+version: 2
+
+models:
+  - name: fct_player_rank_historical
+    description: Historical rank snapshots for each player.
+
+    columns:
+      - name: unique_id
+        data_tests:
+          - unique
+          - not_null
+
+      - name: puuid
+        data_tests:
+          - not_null
+
+      - name: loaded_at
+        data_tests:
+          - not_null
+
+      - name: total_lp
+        data_tests:
+          - not_null
