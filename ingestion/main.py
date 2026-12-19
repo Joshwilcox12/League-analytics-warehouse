@@ -4,4 +4,4 @@ from riot_get_player_rank import rank_data_upload
 if __name__ == "__main__":
     client_puuids = get_puuid(player)
     run_match_ingestions(client_puuids)
-    rank_data_upload(client_puuids)
+    # rank_data_upload(client_puuids)
