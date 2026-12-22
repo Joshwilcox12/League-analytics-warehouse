@@ -329,3 +329,16 @@ Additive measures exposed by the dbt models allow Tableau to dynamically recalcu
 - **Pipeline Reliability:** Improve error handling, retry logic, logging, and ingestion monitoring.
 - **Orchestration:** Automate the ingestion and dbt transformation workflows.
 - **CI/CD:** Implement automated validation of dbt models and tests when changes are submitted through GitHub pull requests.
+
+
+
+
+## Dashboard Preview
+
+![Player Performance Dashboard](visual.png)
+
+### Detailed Player Statistics
+
+![Detailed Statistics](visual-page2.png)
+
+[View Full Dashboard Report (PDF)](visual.pdf)
