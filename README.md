@@ -335,10 +335,10 @@ Additive measures exposed by the dbt models allow Tableau to dynamically recalcu
 
 ## Dashboard Preview
 
-![Player Performance Dashboard](visual.png)
+![Player Performance Dashboard](docs/visual1.png)
 
 ### Detailed Player Statistics
 
-![Detailed Statistics](visual-page2.png)
+![Detailed Statistics](docs/visual-page2.png)
 
-[View Full Dashboard Report (PDF)](visual.pdf)
+[View Full Dashboard Report (PDF)](docs/visual.pdf)
