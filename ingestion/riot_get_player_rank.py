@@ -6,8 +6,8 @@ from riot_get_match_info_v3 import player, get_puuid, cnx, headers
 def get_player_rank(puuid):
     all_rank = []
     keys = ["puuid","tier", "rank", "leaguePoints", "queueType"]
-    for id in puuid:
-        url = f"https://na1.api.riotgames.com/lol/league/v4/entries/by-puuid/{id}"
+    for player_puuid, platform in puuid:
+        url = f"https://{platform}.api.riotgames.com/lol/league/v4/entries/by-puuid/{player_puuid}"
         response = requests.get(url,headers=headers,timeout=30)
         response.raise_for_status()
         rank_data = response.json()
