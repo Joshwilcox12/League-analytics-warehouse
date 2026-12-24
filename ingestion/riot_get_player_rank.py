@@ -23,7 +23,6 @@ def upload_rank_data_to_snowflake(rank_data):
     if not rank_data:
         print("No rank data to upload.")
         return
-    cursor = cnx.cursor()
     total_list = []       
     for i, rank in enumerate(rank_data,start =1):
          print(f"uploading {i} out of  {len(rank_data)}")
@@ -33,31 +32,32 @@ def upload_rank_data_to_snowflake(rank_data):
 
 
 
-    cursor.execute("""
-        CREATE TEMPORARY TABLE TEMP_RIOT_RANKS (
-            puuid VARCHAR,
-            payload VARCHAR
+    with cnx.cursor() as cursor:
+        cursor.execute("""
+            CREATE OR REPLACE TEMPORARY TABLE TEMP_RIOT_RANKS (
+                puuid VARCHAR,
+                payload VARCHAR
+            
+            )
+
+        """)
+
+        cursor.executemany("""
+                    INSERT INTO TEMP_RIOT_RANKS
+                        (puuid, payload)
+                    VALUES (%s, %s)
+                """, total_list)
+
         
-        )
-
-    """)
-
-    cursor.executemany("""
-                INSERT INTO TEMP_RIOT_RANKS
-                    (puuid, payload)
-                VALUES (%s, %s)
-            """, total_list)
-
-    
-    cursor.execute("""
-                INSERT INTO LEAGUE_ANALYTICS.RAW.RIOT_RANKS
-                    (puuid, loaded_at, payload)
-                SELECT
-                    puuid,
-                    CURRENT_TIMESTAMP(),
-                    PARSE_JSON(payload)
-                FROM TEMP_RIOT_RANKS
-            """)
+        cursor.execute("""
+                    INSERT INTO LEAGUE_ANALYTICS.RAW.RIOT_RANKS
+                        (puuid, loaded_at, payload)
+                    SELECT
+                        puuid,
+                        CURRENT_TIMESTAMP(),
+                        PARSE_JSON(payload)
+                    FROM TEMP_RIOT_RANKS
+                """)
 
 
     cnx.commit()
