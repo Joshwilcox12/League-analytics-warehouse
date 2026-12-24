@@ -116,10 +116,6 @@ def query_snowflake_unique_match_id(all_match_id):
          return []
 
     
-    cursor = cnx.cursor()
-
-
-
     total_match_id = len(all_match_id)
     temp_sql_string = ",".join(["(%s)"] * total_match_id)
     query = f"""
@@ -129,8 +125,9 @@ def query_snowflake_unique_match_id(all_match_id):
             from LEAGUE_ANALYTICS.RAW.RIOT_MATCHES rm
             where rm.match_id = client_id.all_match_id)
     """
-    cursor.execute(query,tuple(all_match_id))
-    rows = cursor.fetchall()
+    with cnx.cursor() as cursor:
+        cursor.execute(query, tuple(all_match_id))
+        rows = cursor.fetchall()
     print(f"New matches to download: {len(rows)}")
 
     return rows
@@ -146,9 +143,17 @@ def download_unique_matches(match_ids):
     for match in match_ids:
         match_id = match[0]
         url = f'https://americas.api.riotgames.com/lol/match/v5/matches/{match_id}'
-        response = requests.get(url,headers=headers,timeout=30)
-
-        response.raise_for_status()
+        for attempt in range(3):
+            response = requests.get(url, headers=headers, timeout=30)
+            if response.status_code == 429:
+                retry_after = int(response.headers.get("Retry-After", 5))
+                print(f"Rate limited on {match_id}, sleeping {retry_after}s...")
+                time.sleep(retry_after)
+                continue
+            response.raise_for_status()
+            break
+        else:
+            response.raise_for_status()
         values = (response.json(),match_id)
         match_data.append(values)
         time.sleep(1.3)
@@ -160,8 +165,6 @@ def upload_matches_to_snowflake(match_data):
         print("No new matches to upload.")
         return
      
-     cursor = cnx.cursor()
-    
      total_list = []       
      for i, (match, match_id) in enumerate(match_data,start =1):
                     print(f"uploading {match_id}, {i} out of  {len(match_data)}")
@@ -169,28 +172,29 @@ def upload_matches_to_snowflake(match_data):
                     values = (match_id, payload)
                     total_list.append(values)
      
-     cursor.execute("""
-            CREATE TEMPORARY TABLE TEMP_RIOT_MATCHES (
-                match_id VARCHAR,
-                payload VARCHAR
-            )
-        """)
+     with cnx.cursor() as cursor:
+         cursor.execute("""
+                CREATE OR REPLACE TEMPORARY TABLE TEMP_RIOT_MATCHES (
+                    match_id VARCHAR,
+                    payload VARCHAR
+                )
+            """)
 
-     cursor.executemany("""
-            INSERT INTO TEMP_RIOT_MATCHES
-                (match_id, payload)
-            VALUES (%s, %s)
-        """, total_list)
+         cursor.executemany("""
+                INSERT INTO TEMP_RIOT_MATCHES
+                    (match_id, payload)
+                VALUES (%s, %s)
+            """, total_list)
 
-     cursor.execute("""
-            INSERT INTO LEAGUE_ANALYTICS.RAW.RIOT_MATCHES
-                (match_id, loaded_at, payload)
-            SELECT
-                match_id,
-                CURRENT_TIMESTAMP(),
-                PARSE_JSON(payload)
-            FROM TEMP_RIOT_MATCHES
-        """)
+         cursor.execute("""
+                INSERT INTO LEAGUE_ANALYTICS.RAW.RIOT_MATCHES
+                    (match_id, loaded_at, payload)
+                SELECT
+                    match_id,
+                    CURRENT_TIMESTAMP(),
+                    PARSE_JSON(payload)
+                FROM TEMP_RIOT_MATCHES
+            """)
 
      cnx.commit()
      print(f"Uploaded {len(total_list)} matches.")              
