@@ -1,57 +1,6 @@
 import requests
 import json
-import os
-from dotenv import load_dotenv
-from riot_get_match_info_v3 import player,get_puuid
-import snowflake.connector
-import time
-
-
-load_dotenv(override=True)
-#first connect to snowflake database raw table
-try:
-    cnx = snowflake.connector.connect(
-        user=os.getenv("SNOWFLAKE_USER"),
-        password=os.getenv("SNOWFLAKE_PASSWORD"),
-        account=os.getenv("SNOWFLAKE_ACCOUNT"),
-        warehouse=os.getenv("SNOWFLAKE_WAREHOUSE"),
-        database=os.getenv("SNOWFLAKE_DATABASE"),
-        schema=os.getenv("SNOWFLAKE_SCHEMA"),
-        authenticator="username_password_mfa",
-        client_request_mfa_token=True
-        )
-
-except snowflake.connector.errors.DatabaseError as e:
-    if e.errno == 394508:
-        totp = input("Enter Snowflake MFA code: ")
-        cnx = snowflake.connector.connect(
-                user=os.getenv("SNOWFLAKE_USER"),
-                password=os.getenv("SNOWFLAKE_PASSWORD"),
-                account=os.getenv("SNOWFLAKE_ACCOUNT"),
-                warehouse=os.getenv("SNOWFLAKE_WAREHOUSE"),
-                database=os.getenv("SNOWFLAKE_DATABASE"),
-                schema=os.getenv("SNOWFLAKE_SCHEMA"),
-                authenticator="username_password_mfa",
-                passcode=totp,
-                client_request_mfa_token=True
-            )
-        print("Connected")
-    else:
-        raise
-print("Connected to Snowflake")
-
-
-
-
-#get api key and set global variable
-
-riot_api_key = os.getenv("RIOT_API_KEY")
-print("API key loaded:", bool(riot_api_key))
-headers = {"X-Riot-Token": riot_api_key}
-
-
-
-
+from riot_get_match_info_v3 import player, get_puuid, cnx, headers
 
 
 def get_player_rank(puuid):
@@ -71,10 +20,13 @@ def get_player_rank(puuid):
 
 
 def upload_rank_data_to_snowflake(rank_data):
+    if not rank_data:
+        print("No rank data to upload.")
+        return
     cursor = cnx.cursor()
     total_list = []       
     for i, rank in enumerate(rank_data,start =1):
-         print(f"uploading {rank["puuid"]}, {i} out of  {len(rank_data)}")
+         print(f"uploading {i} out of  {len(rank_data)}")
          payload = json.dumps(rank)
          values = (rank["puuid"], payload)
          total_list.append(values)
@@ -110,12 +62,14 @@ def upload_rank_data_to_snowflake(rank_data):
 
     cnx.commit()
 
-client_puuids = get_puuid(player)
 
-all_ranks = get_player_rank(client_puuids)
 
-def rank_data_upload(ranks):
+
+
+def rank_data_upload(client_puuids):
+    all_ranks = get_player_rank(client_puuids)
     upload_rank_data_to_snowflake(all_ranks)
 
 if __name__ == "__main__":
-     upload_rank_data_to_snowflake(all_ranks)
+    client_puuids = get_puuid(player)
+    rank_data_upload(client_puuids)

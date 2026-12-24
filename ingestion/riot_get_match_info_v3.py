@@ -40,16 +40,6 @@ except snowflake.connector.errors.DatabaseError as e:
 print("Connected to Snowflake")
 
 
-
-
-
-
-
-
-
-
-
-
 #get api key and set global variable
 
 riot_api_key = os.getenv("RIOT_API_KEY")
@@ -92,11 +82,6 @@ def get_puuid(player):
 
 
 
-
-
-
-
-
 #now we need to look up the last 100 match id of each player
 
 def get_match_id(all_puuid):
@@ -124,6 +109,12 @@ def get_match_id(all_puuid):
 #first connect to snowflake
 
 def query_snowflake_unique_match_id(all_match_id):
+
+
+    if not all_match_id:
+         print("No match IDs to check.")
+         return []
+
     
     cursor = cnx.cursor()
 
@@ -133,8 +124,10 @@ def query_snowflake_unique_match_id(all_match_id):
     temp_sql_string = ",".join(["(%s)"] * total_match_id)
     query = f"""
             select all_match_id FROM (VALUES{temp_sql_string}) as client_id(all_match_id)
-            where all_match_id NOT IN (select match_id from riot_matches)
-
+            where NOT EXISTS (
+            select 1
+            from LEAGUE_ANALYTICS.RAW.RIOT_MATCHES rm
+            where rm.match_id = client_id.all_match_id)
     """
     cursor.execute(query,tuple(all_match_id))
     rows = cursor.fetchall()
@@ -162,15 +155,11 @@ def download_unique_matches(match_ids):
     return match_data
 
 
-
-
-
-
-
-
-
-
 def upload_matches_to_snowflake(match_data):
+     if not match_data:
+        print("No new matches to upload.")
+        return
+     
      cursor = cnx.cursor()
     
      total_list = []       
@@ -216,3 +205,4 @@ def run_match_ingestions(client_puuids):
 if __name__ == "__main__":
    run_match_ingestions(get_puuid(player))
 
+   
