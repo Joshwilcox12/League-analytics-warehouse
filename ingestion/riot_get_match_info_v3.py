@@ -46,17 +46,23 @@ riot_api_key = os.getenv("RIOT_API_KEY")
 print("API key loaded:", bool(riot_api_key))
 headers = {"X-Riot-Token": riot_api_key}
 
-#client game name/tag
-player = [("stonedfly","1998"),
-           ("masterspacewater","NA1"),
-           ("blackythunder", "NA1"),
-               ("mood swings", "9236"),
-               ("ohwillybilly", "NA1"),
-               ("21 Drew", "TTV"),
-               ("kuronin", "NA1"),
-               ("meeku", "zed"),
-               ("PickleRichard","CLOWN"),
-               ("Vintram", "Vinny")]
+PLATFORM_ROUTING = {
+    "na1": {"account": "americas", "match": "americas"},
+    "tw2": {"account": "asia", "match": "sea"},
+}
+
+#client game name/tag/platform
+player = [("stonedfly","1998","na1"),
+           ("masterspacewater","NA1","na1"),
+           ("blackythunder", "NA1","na1"),
+               ("mood swings", "9236","na1"),
+               ("ohwillybilly", "NA1","na1"),
+               ("21 Drew", "TTV","na1"),
+               ("kuronin", "NA1","na1"),
+               ("meeku", "zed","na1"),
+               ("PickleRichard","CLOWN","na1"),
+               ("Vintram", "Vinny","na1"),
+               ("ziggyziggyzag","1234","tw2")]
 
 
 
@@ -70,13 +76,14 @@ player = [("stonedfly","1998"),
 def get_puuid(player):
     
     all_puuid = []
-    for game_name, tag_line in player:
-        url = f"https://americas.api.riotgames.com/riot/account/v1/accounts/by-riot-id/{game_name}/{tag_line}"
+    for game_name, tag_line, platform in player:
+        account_region = PLATFORM_ROUTING[platform]["account"]
+        url = f"https://{account_region}.api.riotgames.com/riot/account/v1/accounts/by-riot-id/{game_name}/{tag_line}"
 
         response = requests.get(url,headers=headers,timeout=30)
         response.raise_for_status()
         puuid = response.json()["puuid"]
-        all_puuid.append(puuid)
+        all_puuid.append((puuid, platform))
     print(f"Found {len(all_puuid)} clients to get data for. ")     
     return all_puuid
 
@@ -86,20 +93,20 @@ def get_puuid(player):
 
 def get_match_id(all_puuid):
     print(f"Grabbing unique match id from all players")
-    all_match_id = set()
+    all_match_id = {}
     params ={"queue":"420",
              "start":"0",
              "count":"100"  }
 
-    for puuid in all_puuid:
-        url = f"https://americas.api.riotgames.com/lol/match/v5/matches/by-puuid/{puuid}/ids"
+    for puuid, platform in all_puuid:
+        match_region = PLATFORM_ROUTING[platform]["match"]
+        url = f"https://{match_region}.api.riotgames.com/lol/match/v5/matches/by-puuid/{puuid}/ids"
 
         response = requests.get(url,headers=headers,params=params,timeout=30)
         response.raise_for_status()
 
-        match_id = response.json()
-    
-        all_match_id.update(match_id)
+        for match_id in response.json():
+            all_match_id[match_id] = match_region
     
     print(f"found {len(all_match_id)} unique match id")
     return all_match_id
@@ -128,9 +135,10 @@ def query_snowflake_unique_match_id(all_match_id):
     with cnx.cursor() as cursor:
         cursor.execute(query, tuple(all_match_id))
         rows = cursor.fetchall()
-    print(f"New matches to download: {len(rows)}")
+    new_matches = [(match_id, all_match_id[match_id]) for (match_id,) in rows]
+    print(f"New matches to download: {len(new_matches)}")
 
-    return rows
+    return new_matches
 
 
 
@@ -140,9 +148,8 @@ def query_snowflake_unique_match_id(all_match_id):
 
 def download_unique_matches(match_ids):
     match_data = []
-    for match in match_ids:
-        match_id = match[0]
-        url = f'https://americas.api.riotgames.com/lol/match/v5/matches/{match_id}'
+    for match_id, match_region in match_ids:
+        url = f'https://{match_region}.api.riotgames.com/lol/match/v5/matches/{match_id}'
         for attempt in range(3):
             response = requests.get(url, headers=headers, timeout=30)
             if response.status_code == 429:
