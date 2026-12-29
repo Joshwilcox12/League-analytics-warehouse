@@ -1,8 +1,29 @@
+version: 2
+
 sources:
   - name: raw
+    description: Raw Riot Games API payloads landed as Snowflake VARIANT JSON.
     database: LEAGUE_ANALYTICS
     schema: raw
     tables:
-    - name: riot_matches
-      identifier: RIOT_MATCHES
-     
+      - name: riot_matches
+        identifier: RIOT_MATCHES
+        description: Raw match-v5 JSON payloads keyed by match_id.
+        config:
+          loaded_at_field: loaded_at
+          freshness:
+            warn_after: {count: 3, period: day}
+            error_after: {count: 7, period: day}
+        columns:
+          - name: match_id
+            description: Riot Games match identifier.
+            data_tests:
+              - not_null
+          - name: loaded_at
+            description: UTC timestamp when the match payload was loaded into Snowflake.
+            data_tests:
+              - not_null
+          - name: payload
+            description: Full raw JSON response from the Riot match-v5 endpoint.
+            data_tests:
+              - not_null

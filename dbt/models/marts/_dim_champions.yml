@@ -1,7 +1,17 @@
+version: 2
+
 models:
   - name: dim_champions
+    description: Dimension table of distinct League of Legends champions observed in ingested matches.
     columns:
       - name: champion_key
+        description: Surrogate key generated from `champion_name`.
+        data_tests:
+          - unique
+          - not_null
+
+      - name: champion_name
+        description: Champion display name from the Riot Games API.
         data_tests:
           - unique
           - not_null

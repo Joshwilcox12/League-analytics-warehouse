@@ -1,10 +1,45 @@
+version: 2
+
 models:
   - name: player_champion_performance
+    description: >
+      Analytics mart aggregated at one row per player, champion, and queue type.
+      Exposes both additive base measures (for accurate BI re-aggregation) and
+      duration-weighted performance ratios.
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns:
+              - puuid
+              - champion_key
+              - queue_id
     columns:
-      - name: champion_name
+      - name: puuid
+        description: Foreign key to `dim_players`.
         data_tests:
           - not_null
 
-      - name: puuid
+      - name: champion_key
+        description: Foreign key to `dim_champions`.
         data_tests:
-          - not_null 
+          - not_null
+
+      - name: champion_name
+        description: Champion display name.
+        data_tests:
+          - not_null
+
+      - name: queue_id
+        description: Foreign key to `dim_queue_type`.
+        data_tests:
+          - not_null
+
+      - name: games_played
+        description: Total non-remake games played for this player-champion-queue combination.
+        data_tests:
+          - not_null
+
+      - name: win_rate
+        description: Percentage of games won (0-100).
+        data_tests:
+          - not_null

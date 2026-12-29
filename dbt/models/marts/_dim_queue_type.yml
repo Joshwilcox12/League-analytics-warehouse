@@ -1,0 +1,16 @@
+version: 2
+
+models:
+  - name: dim_queue_type
+    description: Dimension table mapping Riot Games queue IDs to human-readable queue names from the `queue_types` seed.
+    columns:
+      - name: queue_id
+        description: Riot Games numeric queue identifier (primary key).
+        data_tests:
+          - unique
+          - not_null
+
+      - name: queue_name
+        description: Human-readable queue description (e.g., Ranked Solo/Duo, ARAM).
+        data_tests:
+          - not_null

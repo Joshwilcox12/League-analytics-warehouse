@@ -1,7 +1,28 @@
+version: 2
+
 sources:
   - name: raw
     database: LEAGUE_ANALYTICS
     schema: raw
     tables:
-    - name: riot_player_ranks
-      identifier: RIOT_RANKS
+      - name: riot_player_ranks
+        identifier: RIOT_RANKS
+        description: Periodic raw league-v4 ranked solo/duo snapshots keyed by puuid and loaded_at.
+        config:
+          loaded_at_field: loaded_at
+          freshness:
+            warn_after: {count: 2, period: day}
+            error_after: {count: 7, period: day}
+        columns:
+          - name: puuid
+            description: Riot Games globally unique player identifier.
+            data_tests:
+              - not_null
+          - name: loaded_at
+            description: UTC timestamp when the rank snapshot was captured.
+            data_tests:
+              - not_null
+          - name: payload
+            description: Raw ranked queue entry JSON payload.
+            data_tests:
+              - not_null

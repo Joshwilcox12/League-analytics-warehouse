@@ -1,0 +1,14 @@
+# Copy to ~/.dbt/profiles.yml (or pass --profiles-dir) and populate environment variables.
+league_analytics:
+  target: dev
+  outputs:
+    dev:
+      type: snowflake
+      account: "{{ env_var('SNOWFLAKE_ACCOUNT', 'placeholder_account') }}"
+      user: "{{ env_var('SNOWFLAKE_USER', 'placeholder_user') }}"
+      password: "{{ env_var('SNOWFLAKE_PASSWORD', 'placeholder_password') }}"
+      role: "{{ env_var('SNOWFLAKE_ROLE', 'ACCOUNTADMIN') }}"
+      database: "{{ env_var('SNOWFLAKE_DATABASE', 'LEAGUE_ANALYTICS') }}"
+      warehouse: "{{ env_var('SNOWFLAKE_WAREHOUSE', 'COMPUTE_WH') }}"
+      schema: "{{ env_var('SNOWFLAKE_DBT_SCHEMA', 'ANALYTICS') }}"
+      threads: 4

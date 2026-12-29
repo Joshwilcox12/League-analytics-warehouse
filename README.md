@@ -2,69 +2,57 @@
 
 ## Overview
 
-This project demonstrates an end-to-end analytics engineering workflow using match and player rank data collected from the Riot Games API.
+This project demonstrates an end-to-end **ELT and Analytics Engineering** workflow built on match and player rank data from the Riot Games API.
 
-The goal is to transform raw League of Legends data into reliable, analytics-ready datasets that allow players to understand their performance, track ranked progression, identify strengths and weaknesses, and make data-driven decisions to improve their gameplay.
+Raw JSON payloads are extracted with Python and landed into Snowflake `VARIANT` tables, then transformed, tested, and documented with **dbt** into a Kimball-style star schema and reporting marts powering player performance and rank progression dashboards.
 
-The project is designed to answer questions such as:
+The warehouse answers questions such as:
 
-- **Champion Performance:** Which champions do I perform best with, based on win rate, KDA, and other performance metrics?
-- **Player Performance:** How does my performance vary across different matches and champions?
-- **Rank Progression:** How has my rank and League Points (LP) changed over time?
-- **Gameplay Analysis:** How do metrics such as damage dealt, vision score, and early-game deaths relate to match outcomes?
-- **Team Performance (Planned):** How do team objectives, such as dragons, barons, and first towers, relate to winning games?
+- **Champion Performance:** Which champions do I perform best with across win rate, KDA, CS/min, and duration-weighted DPM?
+- **Player Performance:** How does performance vary across recent games, roles, and rolling 20-game win rate trends?
+- **Rank Progression:** How have ranked tier, division, and normalized League Points (LP) changed over time?
+- **Team & Objective Performance (Planned):** How do team objectives such as dragons, barons, and early deaths correlate with winning?
 
 ## Technology Stack
 
 | Technology | Purpose |
 |---|---|
-| Riot Games API | Match and player rank data |
-| Python | Data extraction and ingestion |
-| Snowflake | Cloud data warehouse |
-| dbt | Data transformation, modeling, and testing |
-| Tableau | Data visualization and reporting |
-| Git & GitHub | Version control and development workflow |
+| Riot Games API | Multi-region match (`match-v5`), account (`account-v1`), and ranked (`league-v4`) data |
+| Python | Modular extraction, rate-limit retry handling, and idempotent Snowflake loading |
+| Snowflake | Cloud data warehouse (`RAW` JSON `VARIANT` landing + analytics schemas) |
+| dbt | Staging flattening (`LATERAL FLATTEN`), incremental facts, macros, seeds, and automated testing |
+| Tableau | Interactive performance and ranked progression dashboards |
+| GitHub Actions | Automated CI for Python unit tests and `dbt parse` validation |
 
-## Project Objectives
-
-The primary focus of this project is to apply analytics engineering principles to a real-world data pipeline, including:
-
-- **Data Ingestion:** Extract match and player rank data from the Riot Games API using Python and load it into Snowflake.
-- **Data Modeling:** Transform nested JSON data into structured fact and dimension tables using dbt.
-- **Historical Tracking:** Capture player rank snapshots to analyze ranked progression over time.
-- **Data Quality:** Implement automated tests to validate data integrity and uniqueness.
-- **Metric Definitions:** Establish consistent definitions for metrics such as win rate, KDA, damage per minute, and ranked progression.
-- **Data Visualization:** Build dashboards that allow users to explore player performance and rank history.
-- **Pipeline Reliability:** Handle duplicate records, API limitations, and unexpected data issues throughout the pipeline.
-
-## League Analytics Warehouse — Architecture
+## Architecture
 
 ```mermaid
 flowchart TD
-    A["Riot Games API"] --> B["Python Ingestion"]
+    A["Riot Games API (Multi-Region)"] --> B["Python Ingestion (ingestion/main.py)"]
 
-    B1["Shared PUUID Lookup"] -.-> B
+    B1["Shared PUUID Lookup + 429 Retry"] -.-> B
 
-    B --> M["Match Ingestion"]
-    B --> R["Player Rank Ingestion"]
+    B --> M["Match Ingestion (Idempotent MERGE)"]
+    B --> R["Player Rank Snapshot Ingestion"]
 
-    M --> C["Snowflake RAW - Match Data"]
-    R --> C2["Snowflake RAW - Rank Snapshots"]
+    M --> C["Snowflake RAW.RIOT_MATCHES (VARIANT)"]
+    R --> C2["Snowflake RAW.RIOT_RANKS (VARIANT)"]
 
-    C --> D["dbt Staging - Matches"]
-    C2 --> D2["dbt Staging - Player Ranks"]
+    C --> D["dbt Staging: stg_match_participants"]
+    C2 --> D2["dbt Staging: stg_player_ranks"]
 
     D --> E["dbt Analytics Marts"]
     D2 --> E
 
-    S["dbt Seeds - Queue Types and Rank Hierarchy"] --> E
+    S["dbt Seeds: queue_types & rank_hierarchy"] --> E
+    MAC["dbt Macros: safe_divide"] -.-> E
 
-    E --> H["Player Match Facts"]
-    E --> I["Player and Champion Dimensions"]
-    E --> J["Champion Performance"]
-    E --> K["Player Rank History"]
+    E --> H["fct_player_matches (Incremental)"]
+    E --> I["dim_players / dim_champions / dim_date / dim_queue_type"]
+    E --> J["player_champion_performance"]
+    E --> K["fct_player_rank_historical"]
 
-    H --> G["Tableau"]
+    H --> G["Tableau Dashboard"]
     I --> G
     J --> G
     K --> G
@@ -78,262 +66,150 @@ flowchart TD
     class A source
     class B,B1,M,R ingest
     class C,C2 warehouse
-    class D,D2,E,H,I,J,K,S transform
+    class D,D2,E,H,I,J,K,S,MAC transform
     class G viz
 ```
 
-### Riot Games API — Python Ingestion
+## Project Structure
+
+```text
+├── .github/workflows/ci.yml      # GitHub Actions CI (Python unit tests + dbt parse)
+├── ingestion/
+│   ├── config.py                 # Region routing, tracked players, Snowflake context manager
+│   ├── riot_api.py               # Shared Riot HTTP client with HTTP 429 retry + PUUID lookup
+│   ├── match_ingestion.py        # Cross-player deduping, anti-join check, idempotent MERGE load
+│   ├── rank_ingestion.py         # Periodic Ranked Solo/Duo snapshot extraction and load
+│   └── main.py                   # Entry point coordinating match and rank ingestion
+├── dbt/
+│   ├── dbt_project.yml
+│   ├── profiles.yml.example
+│   ├── macros/safe_divide.sql    # Reusable division-by-zero helper macro
+│   ├── seeds/                    # queue_types.csv, rank_hierarchy.csv
+│   ├── models/
+│   │   ├── staging/              # JSON flattening, typing, deduplication, source freshness
+│   │   └── marts/                # Star schema dims, incremental facts, champion performance mart
+│   └── tests/                    # Singular SQL data quality assertions
+├── tests/test_ingestion.py       # Mocked unit tests for routing, retries, deduping, and MERGE
+├── docs/                         # Business requirements and dashboard exports
+├── requirements.txt
+└── .env.example
+```
+
+## Pipeline Design & Engineering Decisions
+
+### 1. Python Ingestion (`ingestion/`)
+
+A central entry point (`ingestion/main.py`) resolves player PUUIDs once across multiple Riot regional clusters (`na1 -> americas`, `tw2 -> asia/sea`), opens a single managed Snowflake connection via a context manager, and runs two independent workflows:
+
+- **Match Ingestion (`match_ingestion.py`):**
+  1. Collects the last 100 Ranked Solo/Duo match IDs per tracked player and deduplicates them in memory (preventing duplicate downloads when tracked players appear in the same match).
+  2. Stages candidate IDs into a temporary Snowflake table and anti-joins (`NOT EXISTS`) against `RAW.RIOT_MATCHES` so only unseen matches are requested from Riot.
+  3. Downloads match JSON payloads through a shared HTTP client (`riot_api.py`) with automatic HTTP `429` (`Retry-After`) backoff.
+  4. Loads payloads into `RAW.RIOT_MATCHES` using an idempotent **`MERGE`** statement so re-runs cannot create duplicate match records at the warehouse layer.
+- **Player Rank Snapshot Ingestion (`rank_ingestion.py`):**
+  - Because Riot's `league-v4` endpoint only returns a player's *current* rank, the pipeline appends timestamped snapshots to `RAW.RIOT_RANKS` to build a historical time-series dataset.
+- **Why ELT over ETL:** Loading raw JSON directly into Snowflake `VARIANT` columns preserves the full API contract so new gameplay fields can be added in dbt without re-extracting historical matches.
+
+### 2. dbt Staging Layer (`dbt/models/staging/`)
+
+- **`stg_match_participants`:** Flattens the 10-element `payload:info:participants` array via Snowflake `LATERAL FLATTEN`, standardizes names and types, extracts exact `totalDamageDealtToChampions` (with DPM fallback), and deduplicates by `(match_id, puuid)` using `QUALIFY ROW_NUMBER() OVER (... ORDER BY loaded_at DESC) = 1`.
+- **`stg_player_ranks`:** Extracts `puuid`, lowercased `tier`, `rank_division`, `league_points`, and `loaded_at` for downstream time-series modeling.
+- **Source Freshness:** Both raw sources define `loaded_at_field` and `freshness` thresholds (`warn_after` / `error_after`) in YAML.
+
+### 3. dbt Seeds & Macros
+
+- **`queue_types.csv` & `rank_hierarchy.csv`:** Static reference tables managed as dbt seeds so queue labels and numeric rank ordering stay version-controlled without sprawling `CASE` statements.
+- **`safe_divide` (`dbt/macros/safe_divide.sql`):** Reusable Jinja macro encapsulating float casting, `NULLIF(..., 0)` protection, and rounding across mart metric calculations.
+
+### 4. dbt Analytics Marts (`dbt/models/marts/`)
+
+| Model | Materialization | Grain | Purpose |
+|---|---|---|---|
+| `dim_players` | Table | 1 row per `puuid` | Latest Riot ID (`game_name`, `tag_line`) per player |
+| `dim_champions` | Table | 1 row per `champion_key` | Surrogate-keyed champion dimension |
+| `dim_date` | Table | 1 row per calendar date | Generated date spine (`2020-01-01` + 5,000 days) |
+| `dim_queue_type` | Table | 1 row per `queue_id` | Human-readable queue names from seed |
+| `fct_player_matches` | **Incremental (`merge`)** | 1 row per player per match | Non-remake Ranked Solo/Duo (`queue_id = 420`) performance facts, watermarked by `loaded_at` |
+| `fct_player_rank_historical` | Table | 1 row per player per snapshot | Normalized `total_lp` progression and snapshot-to-snapshot `rank_change` via `LAG()` |
+| `player_champion_performance` | Table | 1 row per player, champion, queue | Aggregated combat, farming, damage, and win-rate metrics for BI |
+
+#### Key Modeling Decisions
+
+- **Additive vs. Non-Additive Metrics:** In `player_champion_performance`, base additive measures (`total_wins`, `games_played`, `total_kills`, `total_deaths`, `total_assists`, `total_champion_damage`, `total_game_duration_seconds`) are exposed alongside pre-computed ratios. This allows Tableau to dynamically recalculate win rate, KDA, CS/min, and duration-weighted DPM across any filter combination without averaging averages.
+- **Apex-Tier LP Normalization:** In `fct_player_rank_historical`, Iron IV through Diamond I map cleanly to `0–2,799` via `(ordering - 1) * 100 + league_points`. Because Master, Grandmaster, and Challenger share a single continuous LP ladder above Diamond I (rather than capping at 99 LP per tier), Apex tiers (`ordering >= 29`) normalize to `2800 + league_points`.
+
+## Data Quality, Testing & CI
+
+Quality is verified across both the Python ingestion layer and the dbt transformation layer:
+
+- **Generic dbt tests:** `unique`, `not_null`, `accepted_values` (`tier`, `rank_division`, `win`), `relationships` (referential integrity from `fct_player_matches` to all 4 dimension tables), and `dbt_utils.unique_combination_of_columns` enforcing the 3-column grain of `player_champion_performance`.
+- **Singular SQL tests (`dbt/tests/`):**
+  - `assert_win_loss_equals_games_played.sql`: verifies `total_wins + total_losses = games_played`.
+  - `assert_valid_match_participant_count.sql`: verifies every Ranked Solo/Duo match contains exactly 10 participants.
+- **Python unit tests (`tests/test_ingestion.py`):** Mocked tests covering multi-region routing, HTTP 429 retry backoff, cross-player match deduplication, empty-input guards, `MERGE` execution, and rank queue filtering.
+- **GitHub Actions CI (`.github/workflows/ci.yml`):** Automatically runs the Python unit test suite and `dbt parse --warn-error` on every push and pull request.
+
+## How to Run Locally
+
+### 1. Prerequisites & Installation
+
+```bash
+python -m venv .venv
+# Windows PowerShell
+.\.venv\Scripts\Activate.ps1
+# macOS / Linux
+# source .venv/bin/activate
+
+pip install -r requirements.txt
+```
+
+### 2. Configure Environment & Snowflake Tables
+
+Copy `.env.example` to `.env` and fill in your Riot API key and Snowflake credentials:
+
+```bash
+cp .env.example .env
+```
+
+Create the raw landing tables in Snowflake:
 
-The ingestion pipeline collects two types of data from the Riot Games API:
+```sql
+CREATE DATABASE IF NOT EXISTS LEAGUE_ANALYTICS;
+CREATE SCHEMA IF NOT EXISTS LEAGUE_ANALYTICS.RAW;
 
-- Historical match data.
-- Player rank snapshots.
+CREATE TABLE IF NOT EXISTS LEAGUE_ANALYTICS.RAW.RIOT_MATCHES (
+    match_id VARCHAR,
+    loaded_at TIMESTAMP_NTZ,
+    payload VARIANT
+);
 
-A central Python entry point coordinates both ingestion workflows and retrieves player PUUIDs once before passing them to the individual ingestion functions.
+CREATE TABLE IF NOT EXISTS LEAGUE_ANALYTICS.RAW.RIOT_RANKS (
+    puuid VARCHAR,
+    loaded_at TIMESTAMP_NTZ,
+    payload VARIANT
+);
+```
 
-#### Match Ingestion
+Copy `dbt/profiles.yml.example` to `~/.dbt/profiles.yml` (or set the Snowflake environment variables it references).
 
-The match ingestion process follows four steps:
+### 3. Run the Pipeline & Tests
 
-1. Retrieve player PUUIDs using their Riot IDs.
-2. Collect the last 100 match IDs associated with each player.
-3. Compare collected match IDs against existing Snowflake records to identify new matches.
-4. Download new match payloads and load them into Snowflake.
+```bash
+# Run Python unit tests (no credentials required)
+python -m unittest discover -s tests -v
 
-#### Player Rank Ingestion
+# Extract & load raw Riot data into Snowflake
+python -m ingestion.main
 
-The player rank ingestion process follows three steps:
-
-1. Reuse the player PUUIDs retrieved by the main ingestion script.
-2. Retrieve ranked information for each tracked player from the Riot Games API.
-3. Load rank payloads into Snowflake with an ingestion timestamp.
-
-Unlike match data, which represents completed events, player rank data represents a player's ranked status at the time of extraction.
-
-By retaining historical snapshots instead of overwriting previous rank records, the pipeline can track changes in rank and League Points over time.
-
-#### Design Decisions
-
-I separated match ingestion and rank ingestion into independent Python modules while using a central entry point to coordinate both workflows.
-
-This allows me to reuse player identifiers, reduce unnecessary API calls, and maintain each ingestion process independently.
-
-Because multiple tracked players can participate in the same match, I deduplicate match IDs before downloading match details. This reduces API calls, minimizes unnecessary data downloads, and prevents redundant match ingestion.
-
-I chose to load raw JSON data directly into Snowflake to preserve the original API responses and practice an ELT workflow. Instead of transforming the data in Python, I use dbt to handle transformations inside Snowflake.
-
-### Snowflake RAW Layer
-
-The raw layer stores data collected from the Riot Games API within the `RAW` schema of the `LEAGUE_ANALYTICS` Snowflake database.
-
-#### Raw Match Data
-
-The `RIOT_MATCHES` table contains three columns:
-
-- `match_id`: Unique identifier for each match.
-- `loaded_at`: Timestamp of when the match was loaded into Snowflake.
-- `payload`: Original JSON data returned from the Riot Games API.
-
-#### Raw Player Rank Data
-
-The raw rank table stores player rank API responses and ingestion timestamps.
-
-The rank payload contains information such as:
-
-- Player PUUID.
-- Ranked tier.
-- Ranked division.
-- League Points (LP).
-
-Historical rank snapshots are retained to support time-series analysis and ranked progression tracking.
-
-### dbt Staging Models
-
-The staging layer transforms raw JSON payloads into structured, consistently named, and correctly typed datasets.
-
-#### Match Staging
-
-The match staging model uses Snowflake's `LATERAL FLATTEN` function to separate the 10 participants in each match into individual rows.
-
-I also cleaned up field names, converted data types, and removed duplicate match-participant records to ensure each player only has one record per match.
-
-#### Player Rank Staging
-
-The `stg_player_ranks` model extracts ranked information from raw JSON payloads.
-
-The staging model standardizes fields such as:
-
-- `loaded_at`
-- `puuid`
-- `tier`
-- `rank_division`
-- `league_points`
-
-The ingestion timestamp is preserved to support historical analysis and distinguish rank observations collected at different times.
-
-### dbt Seeds
-
-I use dbt seeds to manage small, relatively static reference datasets.
-
-#### Queue Types
-
-The queue type seed maps Riot Games queue identifiers to human-readable queue names.
-
-This makes analytical models easier to understand without hardcoding queue descriptions throughout SQL transformations.
-
-#### Rank Hierarchy
-
-I created a rank hierarchy seed to map ranked tiers and divisions to numerical ordering values.
-
-| Tier | Division | Rank Order |
-|---|---|---:|
-| Iron | IV | 1 |
-| Iron | III | 2 |
-| Bronze | IV | 5 |
-| Silver | IV | 9 |
-| Gold | IV | 13 |
-| Platinum | IV | 17 |
-| Emerald | IV | 21 |
-| Diamond | IV | 25 |
-| Diamond | I | 28 |
-| Master | I | 29 |
-| Grandmaster | I | 30 |
-| Challenger | I | 31 |
-
-The table above shows selected values from the rank hierarchy.
-
-**Design Decision**
-
-Rank tiers and divisions are categorical values that cannot be sorted correctly using alphabetical ordering.
-
-By assigning each rank a numerical value, I can consistently sort ranks, identify promotions and demotions, and analyze ranked progression without embedding complex `CASE` statements in multiple models.
-
-### dbt Analytics Marts
-
-After cleaning the data in staging, I use dbt to create fact tables, dimension tables, and aggregated performance models.
-
-The fact tables contain measurable events and observations, while dimension tables contain descriptive information about players, champions, and queue types.
-
-I separated these tables to make the data easier to query, avoid repeating descriptive information, and allow different analyses to reuse the same datasets.
-
-#### Player Match Fact
-
-The `fct_player_matches` model contains individual match performance data, including:
-
-- Kills, deaths, and assists.
-- Match outcomes.
-- Game duration.
-- Farming statistics.
-- Damage metrics.
-
-**Grain:** One row per player per match.
-
-I chose this grain because each player has their own performance statistics within a match. This allows me to analyze individual player performance and aggregate results across matches, champions, and queue types.
-
-#### Champion Performance
-
-The champion performance model aggregates player match statistics to calculate performance metrics for each player, champion, and queue type.
-
-**Grain:** One row per player, champion, and queue type.
-
-The model includes:
-
-- Games played, total wins, and total losses.
-- Win rate.
-- Total kills, deaths, and assists.
-- Aggregate KDA.
-- Lane and jungle CS per minute.
-- Duration-weighted damage per minute.
-- Average team damage contribution.
-
-**Metric Design Decisions**
-
-I separated additive measures from non-additive metrics to support accurate aggregation in downstream visualization tools.
-
-For example, averaging win rates across champions can produce incorrect results when each champion has a different number of games played.
-
-Instead, the model exposes total wins and games played so that win rate can be recalculated at different reporting grains.
-
-The same approach is applied to KDA, CS per minute, and damage per minute.
-
-For duration-based metrics, I use total game duration as the denominator rather than giving every match equal weight regardless of its length.
-
-#### Player Rank History
-
-The player rank history model transforms individual rank snapshots into an analytics-ready dataset for tracking ranked progression.
-
-The model includes:
-
-- Player PUUID.
-- Rank observation timestamp and date.
-- Ranked tier and division.
-- League Points.
-- Numerical rank ordering.
-- Normalized rank progression score.
-- Changes in rank progression between observations.
-
-**Grain:** One row per player per rank observation timestamp, assuming one ranked queue is tracked.
-
-**Design Decisions**
-
-I chose a periodic snapshot approach because the Riot Games rank endpoint provides a player's ranked status at the time of extraction rather than a complete history of rank changes.
-
-By collecting and retaining snapshots over time, I can build my own historical dataset.
-
-I use the rank hierarchy seed to convert categorical rank values into numerical ordering values. This allows ranked progression to be represented consistently across different tiers and divisions.
-
-A normalized rank progression score combines rank ordering and League Points to support visualization and comparison between observations.
-
-Window functions allow me to compare observations with previous records and identify changes in ranked progression.
-
-Because rank information is collected periodically, changes represent differences between captured observations rather than exact LP changes from individual matches.
-
-## Data Quality & Testing
-
-I use dbt tests to check data quality in both staging and marts models.
-
-The main tests I implemented were:
-
-- **Unique:** Checks that important identifiers, such as match-participant keys and player PUUIDs, do not contain duplicates.
-- **Not Null:** Checks that important fields, such as match IDs, PUUIDs, and champion keys, are not missing values.
-
-These tests help catch data issues before the models are used for analysis.
-
-For example, duplicate match-participant records could cause incorrect game counts, win rates, and other performance metrics.
-
-Historical rank data also requires careful grain management because multiple observations for the same player are expected. Uniqueness must be evaluated using the observation key rather than the player PUUID alone.
-
-Additional tests for business rules and metric calculations are planned.
-
-## Data Visualization
-
-Tableau is connected directly to Snowflake to explore the analytics-ready dbt models.
-
-The dashboards are currently under development and are intended to support:
-
-- Overall player performance.
-- Champion performance comparisons.
-- Win rate and KDA analysis.
-- Farming and damage efficiency.
-- Historical rank progression.
-- League Points changes over time.
-
-Additive measures exposed by the dbt models allow Tableau to dynamically recalculate metrics when users filter or aggregate data across different champions and queue types.
-
-## Future Improvements
-
-- **Data Visualization:** Expand Tableau dashboards to include interactive player performance and ranked progression analysis.
-- **Team Performance:** Expand team-level analysis to explore objectives such as dragons, barons, and towers.
-- **Additional Data Tests:** Validate business rules, model grain, participant counts, and calculated metrics.
-- **Rank Tracking:** Improve snapshot frequency, duplicate observation handling, and support for multiple ranked queue types.
-- **Pipeline Reliability:** Improve error handling, retry logic, logging, and ingestion monitoring.
-- **Orchestration:** Automate the ingestion and dbt transformation workflows.
-- **CI/CD:** Implement automated validation of dbt models and tests when changes are submitted through GitHub pull requests.
-
-
-
+# Transform, seed, and test with dbt
+dbt deps --project-dir dbt
+dbt seed --project-dir dbt
+dbt build --project-dir dbt
+```
 
 ## Dashboard Preview
+
+Tableau connects directly to the Snowflake analytics marts to surface champion breakdowns, rolling 20-game win rate trends, role splits, recent match history, and historical rank progression.
 
 ![Player Performance Dashboard](docs/visual1.png)
 
@@ -342,3 +218,9 @@ Additive measures exposed by the dbt models allow Tableau to dynamically recalcu
 ![Detailed Statistics](docs/visual-page2.png)
 
 [View Full Dashboard Report (PDF)](docs/visual.pdf)
+
+## Roadmap
+
+- **Orchestration:** Schedule automated ingestion and `dbt build` runs via Airflow, Dagster, or GitHub Actions.
+- **Team & Objective Modeling:** Add team-level fact models for dragon souls, barons, towers, and early-game deaths (see [docs/business_requirements.md](docs/business_requirements.md)).
+- **Player History Snapshots:** Add a dbt Snapshot (SCD Type 2) on `dim_players` to track Riot ID name changes over time.

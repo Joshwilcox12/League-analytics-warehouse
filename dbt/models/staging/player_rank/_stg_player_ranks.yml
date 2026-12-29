@@ -1,21 +1,48 @@
+version: 2
+
 models:
   - name: stg_player_ranks
+    description: >
+      Typed periodic snapshots of player Ranked Solo/Duo status extracted from raw
+      Riot league-v4 JSON payloads.
     columns:
       - name: puuid
+        description: Riot Games player unique identifier.
         data_tests:
           - not_null
 
       - name: tier
+        description: Lowercased ranked tier (iron through challenger).
         data_tests:
           - not_null
+          - accepted_values:
+              arguments:
+                values:
+                  - iron
+                  - bronze
+                  - silver
+                  - gold
+                  - platinum
+                  - emerald
+                  - diamond
+                  - master
+                  - grandmaster
+                  - challenger
 
       - name: rank_division
+        description: Division within a ranked tier (I, II, III, or IV).
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ['I', 'II', 'III', 'IV']
+
+      - name: league_points
+        description: Current League Points (LP) at the time of snapshot extraction.
         data_tests:
           - not_null
 
-      - name: league_points
-        data_tests:
-          - not_null
       - name: loaded_at
+        description: Timestamp when the rank snapshot was ingested into Snowflake.
         data_tests:
           - not_null

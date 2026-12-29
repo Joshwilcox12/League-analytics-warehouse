@@ -6,6 +6,7 @@ logs/
 .DS_Store
 # dbt
 
+dbt/profiles.yml
 dbt/target/
 dbt/logs/
 dbt/dbt_packages/

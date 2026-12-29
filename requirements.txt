@@ -1,0 +1,5 @@
+requests==2.34.2
+python-dotenv==1.2.3
+snowflake-connector-python==4.7.2
+dbt-core==1.12.2
+dbt-snowflake==1.12.0

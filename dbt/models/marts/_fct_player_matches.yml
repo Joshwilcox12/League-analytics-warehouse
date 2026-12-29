@@ -1,15 +1,68 @@
+version: 2
+
 models:
   - name: fct_player_matches
+    description: >
+      Incremental fact table at the player-match grain (`match_participant_key`) containing
+      combat, farming, economy, and outcome metrics for non-remake Ranked Solo/Duo matches.
     columns:
       - name: match_participant_key
+        description: Primary key (`match_id || '-' || puuid`).
         data_tests:
           - unique
           - not_null
 
       - name: match_id
+        description: Riot Games match identifier.
+        data_tests:
+          - not_null
+
+      - name: loaded_at
+        description: Raw ingestion timestamp used as the incremental watermark.
         data_tests:
           - not_null
 
       - name: puuid
+        description: Foreign key to `dim_players`.
         data_tests:
           - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_players')
+                field: puuid
+
+      - name: champion_key
+        description: Foreign key to `dim_champions`.
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_champions')
+                field: champion_key
+
+      - name: queue_id
+        description: Foreign key to `dim_queue_type`.
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_queue_type')
+                field: queue_id
+
+      - name: date_key
+        description: Foreign key to `dim_date` derived from `game_start_timestamp`.
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_date')
+                field: date_key
+
+      - name: win
+        description: Boolean match outcome for the participant.
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [true, false]
+                quote: false

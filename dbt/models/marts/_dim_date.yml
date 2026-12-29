@@ -1,0 +1,17 @@
+version: 2
+
+models:
+  - name: dim_date
+    description: Calendar date dimension generated from 2020-01-01 across 5,000 days for time-series analytics.
+    columns:
+      - name: date_key
+        description: Integer surrogate key in `YYYYMMDD` format.
+        data_tests:
+          - unique
+          - not_null
+
+      - name: full_date
+        description: Calendar date value.
+        data_tests:
+          - unique
+          - not_null

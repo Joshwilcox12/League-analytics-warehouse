@@ -1,15 +1,42 @@
+version: 2
+
 models:
   - name: stg_match_participants
+    description: >
+      Flattened, typed, and deduplicated match participant records extracted from raw
+      Riot match-v5 JSON payloads. One row per player per match.
     columns:
       - name: match_participant_key
+        description: Composite primary key (`match_id || '-' || puuid`).
         data_tests:
           - unique
           - not_null
 
       - name: match_id
+        description: Riot Games match identifier.
+        data_tests:
+          - not_null
+
+      - name: loaded_at
+        description: Timestamp when the raw match record was ingested into Snowflake.
         data_tests:
           - not_null
 
       - name: puuid
+        description: Riot Games player unique identifier.
         data_tests:
           - not_null
+
+      - name: champion_name
+        description: Name of the champion played in the match.
+        data_tests:
+          - not_null
+
+      - name: win
+        description: Boolean indicator of whether the participant's team won.
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [true, false]
+                quote: false

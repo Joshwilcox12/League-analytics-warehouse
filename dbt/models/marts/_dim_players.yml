@@ -1,7 +1,19 @@
+version: 2
+
 models:
   - name: dim_players
+    description: >
+      Dimension table of players keyed by PUUID, retaining each player's most recent
+      observed Riot ID (`game_name` and `tag_line`).
     columns:
       - name: puuid
+        description: Riot Games globally unique player identifier (primary key).
         data_tests:
           - unique
           - not_null
+
+      - name: game_name
+        description: Most recently observed Riot ID game name.
+
+      - name: tag_line
+        description: Most recently observed Riot ID tagline.
